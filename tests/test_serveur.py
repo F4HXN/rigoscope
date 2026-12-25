@@ -93,6 +93,16 @@ def test_toujours_en_second(partage):
     assert icom.ptt == 0
 
 
+def test_rallumer_par_le_serveur(partage):
+    f, icom, attendre, port = partage
+    ajouter(f, port)
+    attendre(lambda: f.marche.text() == "Éteindre" and f.marche.isVisible())
+    f.moteur.agir("\\set_powerstat 0")
+    attendre(lambda: not icom.allume and f.marche.text() == "Allumer" and f.marche.isVisible(), 30)
+    f.marche.click()
+    attendre(lambda: icom.allume and f.marche.text() == "Éteindre" and "pilote" in f.texte_etat.text(), 45)
+
+
 def test_choix_du_serveur(partage, monkeypatch):
     f, icom, attendre, port = partage
     monkeypatch.setattr(serveur_distant, "PORT", port)

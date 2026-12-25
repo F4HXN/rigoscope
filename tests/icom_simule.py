@@ -40,6 +40,7 @@ class IcomSimule(threading.Thread):
         self.cw = []
         self.ptt_vus = []
         self.muet = False
+        self.allume = True
         self.actif = True
 
     def envoyer(self, *donnees):
@@ -56,10 +57,18 @@ class IcomSimule(threading.Thread):
                     return
             while b"\xfd" in tampon:
                 trame, tampon = tampon.split(b"\xfd", 1)
+                reveil = len(trame) - len(trame.lstrip(b"\xfe"))
                 trame = trame.lstrip(b"\xfe")
+                if not self.allume and trame[2:] == b"\x18\x01" and reveil >= 100:
+                    self.allume = True          # réveillée par une longue suite de FE
+                    self.envoyer(0xFB)
+                    continue
+                if not self.allume:
+                    self.envoyer(0xFA)
+                    continue
                 if len(trame) >= 3 and trame[0] == 0x94 and not self.muet:
                     self.repondre(trame[2], trame[3:])
-            if self.spectre and time.monotonic() > prochain and not self.muet:
+            if self.allume and self.spectre and time.monotonic() > prochain and not self.muet:
                 prochain = time.monotonic() + 0.1
                 self.balayage()
 
@@ -129,6 +138,10 @@ class IcomSimule(threading.Thread):
             ok()
         elif cmd == 0x18 and not d:
             self.envoyer(0x18, 1)
+        elif cmd == 0x18:
+            ok()
+            self.allume = bool(d[0])
+            self.ptt = 0
         elif cmd == 0x19:
             self.envoyer(0x19, 0, 0x94)
         elif cmd == 0x1A and d[:1] == b"\x03":

@@ -220,8 +220,11 @@ class Moteur(QtCore.QThread):
         self._refus = collections.Counter()
         self._port_dispute = False
         self._silences = 0
+        self._refus_suivis = 0
+        self._smetre_lu = False
         self._tour = 0
         self._joignable = None
+        self._allumer = False
         self.infos = {}                     # état du Rigoscope Serveur, s'il y en a un
         self._infos_a = 0.0
 
@@ -253,6 +256,11 @@ class Moteur(QtCore.QThread):
 
     def fonction(self, nom, active):
         self.regler(f"func {nom}", f"U {nom} {int(active)}")
+
+    def allumer(self):
+        """Éteinte, la radio n'a plus de liaison : elle est rouverte avec l'ordre de s'allumer."""
+        self._allumer = True
+        self._reveil.set()
 
     def emettre(self, oui):
         self._ptt_voulu = oui
@@ -308,10 +316,12 @@ class Moteur(QtCore.QThread):
             for _ in range(30):
                 if not self._marche:
                     return
+                if self._allumer:
+                    break
                 time.sleep(0.1)
 
     def _connecter(self):
-        self.etat.emit("Connexion à la radio…", False)
+        self.etat.emit("Allumage de la radio…" if self._allumer else "Connexion à la radio…", False)
         if self.radio.serveur:
             hote, port = hote_port(self.radio.serveur, serveur_distant.PORT)
             self._rejoindre(hote, port)
@@ -321,7 +331,7 @@ class Moteur(QtCore.QThread):
         else:
             hote, port = "127.0.0.1", port_libre(0) if self._port_dispute else port_libre()
             self._lancer(port)
-            limite = time.monotonic() + 15
+            limite = time.monotonic() + 30      # allumer la radio prend une dizaine de secondes
             while self._client is None:
                 if self._proc.poll() is not None:
                     raise OSError(self._raison())
@@ -346,7 +356,8 @@ class Moteur(QtCore.QThread):
             raise OSError("rigctld ne donne pas les capacités de la radio")
         self.caps = hamlib_infos.lire_capacites("\n".join(lignes))
         self._refus.clear()
-        self._silences = 0
+        self._silences = self._refus_suivis = 0
+        self._smetre_lu = False
         # l'appli a pu s'arrêter net pendant une émission : on repasse en réception
         if self.radio.serveur:
             self._emet = False              # le serveur a déjà coupé, et un autre PC émet peut-être
@@ -359,9 +370,14 @@ class Moteur(QtCore.QThread):
             self.valeur.emit("serveur", self.infos)
 
     def _rejoindre(self, hote, port):
-        infos = serveur_distant.infos(hote, port)
-        if not infos["radio"]:
-            raise OSError("le serveur répond, mais pas sa radio (allumée ?)")
+        demande, self._allumer = self._allumer, False
+        if demande:
+            serveur_distant.allumer(hote, port)
+        limite = time.monotonic() + (40 if demande else 0)
+        while not (infos := serveur_distant.infos(hote, port))["radio"]:
+            if time.monotonic() > limite or not self._marche:
+                raise OSError("le serveur répond, mais pas sa radio (éteinte ?)")
+            time.sleep(0.5)
         self._client = Client(hote, port)
         annonce = "second" if self.radio.second else "nom"
         nom = "".join(c for c in socket.gethostname() if c.isascii() and c.isprintable())
@@ -403,8 +419,12 @@ class Moteur(QtCore.QThread):
                 port_radio = self._ecoute.port
         os.makedirs(profils.DOSSIER, exist_ok=True)
         self._journal = open(os.path.join(profils.DOSSIER, "hamlib.log"), "wb")
+        commande = commande_rigctld(self.radio, port, port_radio)
+        if self._allumer:
+            self._allumer = False
+            commande += ["-C", "auto_power_on=1"]
         self._proc = subprocess.Popen(
-            commande_rigctld(self.radio, port, port_radio), stdin=subprocess.DEVNULL,
+            commande, stdin=subprocess.DEVNULL,
             stdout=self._journal, stderr=subprocess.STDOUT,
             preexec_fn=_meurt_avec_l_appli if sys.platform == "linux" else None)
 
@@ -464,7 +484,12 @@ class Moteur(QtCore.QThread):
             self._silences += 1
         else:
             self._silences = 0
-        joignable = self._silences < 3
+        # Éteinte, une radio peut tout refuser au lieu de se taire. Hamlib rend alors la fréquence de mémoire
+        # presque à chaque fois ; le S-mètre, lui, est toujours demandé à la radio.
+        if commande == "l STRENGTH":
+            self._smetre_lu = self._smetre_lu or code == 0
+            self._refus_suivis = self._refus_suivis + 1 if code else 0
+        joignable = self._silences < 3 and not (self._smetre_lu and self._refus_suivis >= 3)
         if joignable != self._joignable:
             self._joignable = joignable
             titre = f"{self.caps.marque} {self.caps.nom}".strip()
@@ -531,6 +556,11 @@ class Moteur(QtCore.QThread):
             if self._ecoute and not self.radio.serveur and self._ecoute.erreur:
                 raise OSError(self._ecoute.erreur)
             debut = time.monotonic()
+            if self._allumer:
+                if not self._joignable and not self.radio.distant:
+                    raise OSError("allumage")
+                self._allumer = False
+                self._envoyer("\\set_powerstat 1")
             self._vider()
             for demande in self._rapides():
                 self._lire(demande)

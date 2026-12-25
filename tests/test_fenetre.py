@@ -208,3 +208,16 @@ def test_hamlib_sur_un_autre_pc(poste):
     finally:
         proc.terminate()
         proc.wait(5)
+
+
+def test_eteindre_puis_rallumer(poste, monkeypatch):
+    f, icom, attendre = poste
+    f.piloter(f.radios[0])
+    attendre(lambda: f.hz and f.marche.text() == "Éteindre" and f.marche.isVisible())
+    monkeypatch.setattr(rigoscope.QtWidgets.QMessageBox, "question", lambda *a: rigoscope.QtWidgets.QMessageBox.Yes)
+    f.marche.click()
+    attendre(lambda: not icom.allume)
+    attendre(lambda: f.marche.text() == "Allumer" and f.marche.isVisible(), 25)
+    f.marche.click()
+    attendre(lambda: icom.allume, 30)
+    attendre(lambda: f.marche.text() == "Éteindre", 25)

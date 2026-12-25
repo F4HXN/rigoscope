@@ -45,6 +45,12 @@ def infos(hote, port):
     raise OSError("ce n'est pas un Rigoscope Serveur (pour rigctld : « Hamlib sur un autre PC »)")
 
 
+def allumer(hote, port):
+    with ouvrir(hote, port, "+\\serveur_marche") as s, s.makefile("rb") as f:
+        if f.readline(200).strip() != b"RPRT 0":
+            raise OSError("le serveur refuse d'allumer la radio : un autre PC la pilote")
+
+
 def _voisins():
     """Adresses du réseau local. Le pare-feu laisse entrer la réponse à une question posée en direct,
     pas toujours celle à une question en diffusion."""

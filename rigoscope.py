@@ -26,7 +26,7 @@ import profils
 import serveur_distant
 from widgets import BarGraph, FrequencyDisplay, TuningKnob
 
-VERSION = "1.1"
+VERSION = "1.2"
 ICONE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "icon.svg")
 DOSSIER_SON = os.path.join(user_folder("MUSIC"), "Rigoscope")
 CARNET = os.path.join(profils.DOSSIER, "carnet.adi")
@@ -184,6 +184,8 @@ class Fenetre(QtWidgets.QMainWindow):
         self.moteur = None
         self.lecteur = None
         self.liaisons = audio.Liaisons()
+        self.joignable = False
+        self._caps_modele = hamlib_infos.Capacites()
         self.serveur = {}               # ce que dit le Rigoscope Serveur, si la radio en vient
         self.caps = hamlib_infos.Capacites()
         self.hz = None
@@ -240,7 +242,7 @@ class Fenetre(QtWidgets.QMainWindow):
         self.station.setStyleSheet("color: #5bd68a; font-size: 12pt;")
         self.station.setToolTip("Station de radiodiffusion prévue à cette heure (horaires EiBi)")
         haut.addWidget(self.station)
-        self.marche = QtWidgets.QPushButton("Marche / arrêt")
+        self.marche = QtWidgets.QPushButton("Allumer")
         self.marche.clicked.connect(self._marche_arret)
         haut.addWidget(self.marche)
         tout.addLayout(haut)
@@ -725,8 +727,19 @@ class Fenetre(QtWidgets.QMainWindow):
                                           else "un autre PC est pilote de la radio" if not self.radio.second
                                           else "ce PC a choisi de ne jamais piloter (Mes radios)")
         self.bouton_tx.setToolTip("" if possible else raison)
-        self.marche.setVisible(self.caps.peut("set Power Stat")
-                               and not (self.radio and self.radio.serveur and self.serveur.get("role") != "pilote"))
+        self._montrer_marche()
+
+    def _montrer_marche(self):
+        """« Allumer » reste proposé quand la radio ne répond pas."""
+        self.marche.setText("Éteindre" if self.joignable else "Allumer")
+        if not self.radio:
+            visible = False
+        elif self.radio.serveur:
+            visible = not self.radio.second if not self.joignable else \
+                self.caps.peut("set Power Stat") and self.serveur.get("role") == "pilote"
+        else:
+            visible = (self.caps if self.joignable or self.radio.distant else self._caps_modele).peut("set Power Stat")
+        self.marche.setVisible(visible)
 
     def _etat_serveur(self, infos):
         """Le serveur dit qui pilote, et ce qu'il partage."""
@@ -808,7 +821,11 @@ class Fenetre(QtWidgets.QMainWindow):
             self.frequence.setText("--.---.---")
             self.station.setText("")
             self.caps = hamlib_infos.Capacites()
-            self.serveur = {}
+            try:
+                self._caps_modele = hamlib_infos.capacites(radio.modele)
+            except (OSError, subprocess.SubprocessError, hamlib_infos.HamlibAbsent):
+                self._caps_modele = self.caps
+            self.serveur, self.joignable = {}, False
             self._selon_la_radio()
             self._ouvrir_son()
             self.moteur = Moteur(radio)
@@ -823,6 +840,8 @@ class Fenetre(QtWidgets.QMainWindow):
 
     def _etat(self, texte, joignable):
         self.texte_etat.setText(texte)
+        self.joignable = joignable
+        self._montrer_marche()
         self.voyant.setStyleSheet(f"color: {'#3ddc84' if joignable else '#ef5350'}; font-size: 16pt;")
         if joignable and self.moteur and self.serveur:
             self._etat_serveur(self.serveur)        # garde le rôle affiché
@@ -1006,16 +1025,11 @@ class Fenetre(QtWidgets.QMainWindow):
     def _marche_arret(self):
         if not self.moteur:
             return
-        boite = QtWidgets.QMessageBox(self)
-        boite.setWindowTitle("Marche / arrêt")
-        boite.setText(f"{self.radio.nom} : que faire ?")
-        allumer = boite.addButton("Allumer", QtWidgets.QMessageBox.AcceptRole)
-        eteindre = boite.addButton("Éteindre", QtWidgets.QMessageBox.DestructiveRole)
-        boite.addButton("Annuler", QtWidgets.QMessageBox.RejectRole)
-        boite.exec_()
-        if boite.clickedButton() is allumer:
-            self.moteur.agir("\\set_powerstat 1")
-        elif boite.clickedButton() is eteindre:
+        if not self.joignable:
+            self.moteur.allumer()
+            return
+        reponse = QtWidgets.QMessageBox.question(self, "Rigoscope", f"Éteindre {self.radio.nom} ?")
+        if reponse == QtWidgets.QMessageBox.Yes:
             self._finir_emission()
             self.moteur.agir("\\set_powerstat 0")
 
