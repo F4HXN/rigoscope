@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Rigoscope
+GenericName=Pilotage de radio par Hamlib
+Comment=Pilote toutes les radios connues de Hamlib : fréquence, modes, S-mètre, spectre, décodeurs, émission
+Exec=@DIR@/rigoscope.py
+Icon=rigoscope
+Terminal=false
+Categories=Network;HamRadio;
+Keywords=radio;hamlib;cat;rig;icom;yaesu;kenwood;elecraft;
+StartupWMClass=rigoscope
