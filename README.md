@@ -8,6 +8,7 @@ Pilote n'importe quelle radio connue de [Hamlib](https://hamlib.github.io/) : pl
 ## Installer
 
 ```bash
+git clone https://github.com/F4HXN/rigoscope.git && cd rigoscope
 sudo apt install libhamlib-utils python3-pyqt5 python3-pyqtgraph python3-numpy python3-scipy python3-serial pulseaudio-utils
 ./install.sh
 ```
@@ -22,7 +23,7 @@ On peut enregistrer plusieurs radios et passer de l'une à l'autre par la liste 
 
 ### Radio branchée sur un autre PC
 
-Installer **Rigoscope Serveur** (projet à part) sur le PC de la radio, puis ici, dans **La radio est**, choisir
+Installer [Rigoscope Serveur](https://github.com/F4HXN/rigoscope-serveur) sur le PC de la radio, puis ici, dans **La radio est**, choisir
 « Sur un autre PC : Rigoscope Serveur » et cliquer sur **Chercher**. Commande, spectre et son passent par ce seul
 serveur. Le premier PC connecté est le pilote, le seul qui peut émettre ; les autres règlent et écoutent.
 La recherche ne traverse pas un VPN : taper alors l'adresse du PC.
@@ -69,7 +70,7 @@ Une panne de câble en pleine émission ne peut pas être rattrapée par le PC :
 
 ## Limites
 
-- Essayé en réception sur un IC-7300. Les autres modèles comptent sur Hamlib : commencer sans émettre.
+- Essayé sur un IC-7300 : réception, marche et arrêt. L'émission n'a été essayée qu'avec une radio simulée. Les autres modèles comptent sur Hamlib : commencer sans émettre.
 - Pas d'émission FT8, RTTY ou PSK depuis l'appli : utiliser WSJT-X ou fldigi à côté.
 - Linux seulement.
 - Le spectre des radios d'autres marques n'est pas transmis par Hamlib.
